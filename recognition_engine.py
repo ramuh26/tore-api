@@ -337,11 +337,18 @@ def _run_shazam_sync(raw_audio: bytes) -> Optional[Dict[str, Any]]:
                 lyrics_snippet = "\n".join(sec["text"][:8])
                 break
 
+        from urllib.parse import quote_plus
+
+        title_val = (track.get("title") or "").strip()
+        artist_val = (track.get("subtitle") or "").strip()
+        yt_query = quote_plus(f"{title_val} {artist_val}".strip())
+        listen_url = f"https://www.youtube.com/results?search_query={yt_query}" if yt_query else ""
+
         return {
             "source": "Catálogo Acústico Mundial",
-            "title": track.get("title", ""),
-            "artist": track.get("subtitle", ""),
-            "original_artist": track.get("subtitle", ""),
+            "title": title_val,
+            "artist": artist_val,
+            "original_artist": artist_val,
             "genre": (track.get("genres") or {}).get("primary", ""),
             "version_label": "Gravação Identificada (Áudio)",
             "scene_tier": "mainstream",
@@ -349,7 +356,7 @@ def _run_shazam_sync(raw_audio: bytes) -> Optional[Dict[str, Any]]:
             "detected_relation": "Correspondência Acústica Direta",
             "cover_art": (track.get("images") or {}).get("coverart", ""),
             "lyrics_excerpt": lyrics_snippet,
-            "url": track.get("url", ""),
+            "url": listen_url,
         }
     except Exception:
         return None
