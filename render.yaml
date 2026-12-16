@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: tore-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: TORE_WHISPER_MODEL
+        value: base
