@@ -210,26 +210,29 @@ def transcribe_lyrics_from_audio(raw_audio: bytes) -> Dict[str, Any]:
             segments_to_try.append(y_full[: 16000 * 25])
 
     # 1. Whisper local direto em array NumPy float32 (16kHz)
+    cloud_fast = os.environ.get("TORE_CLOUD_FAST", "").strip().lower() in ("1", "true", "yes")
     model = _get_whisper_model()
     best_text = ""
     best_lang = "auto"
     if model is not None:
         for seg_raw in segments_to_try:
-            # Duas variantes do mesmo trecho: com o preparo (passa-alta + pico) e
-            # CRUA. Medido no caso real (cover via "microfone de sala"): o preparo
-            # destruía a transcrição (o Whisper mudava até o idioma e devolvia
-            # lixo), enquanto o áudio cru transcrevia a letra corretamente.
-            # Em áudio limpo as duas funcionam — por isso tentamos as duas e
-            # ficamos com a primeira que render letra de verdade.
-            variants = [
-                _prep_whisper_segment(seg_raw),
-                seg_raw.astype(np.float32, copy=True),
-            ]
+            # No modo nuvem gratuito (0.1 vCPU / 512 MB RAM), usa 1 passagem rápida
+            # com beam_size=1 para responder em segundos sem travar a requisição.
+            # No desktop, tenta preparo + áudio cru com beam_size=5 para máxima precisão.
+            if cloud_fast:
+                variants = [seg_raw.astype(np.float32, copy=True)]
+                beam_size = 1
+            else:
+                variants = [
+                    _prep_whisper_segment(seg_raw),
+                    seg_raw.astype(np.float32, copy=True),
+                ]
+                beam_size = 5
             for y16 in variants:
                 try:
                     segments, info = model.transcribe(
                         y16,
-                        beam_size=5,
+                        beam_size=beam_size,
                         vad_filter=False,
                         condition_on_previous_text=False,
                     )
@@ -683,8 +686,9 @@ def search_web_covers_ytdlp(query: str, platform: str = "youtube", limit: int = 
 
 def identify_global_and_lyrics(raw_audio: bytes, version_style: str) -> Dict[str, Any]:
     """
-    Pipeline completo para originais, covers, versões acústicas e artistas underground.
+    Pipeline completo para originais, covers, versões acústicas e artistas independentes.
     """
+    cloud_fast = os.environ.get("TORE_CLOUD_FAST", "").strip().lower() in ("1", "true", "yes")
     global_matches: List[Dict[str, Any]] = []
 
     shazam_hit = _run_shazam_sync(raw_audio)
@@ -692,7 +696,12 @@ def identify_global_and_lyrics(raw_audio: bytes, version_style: str) -> Dict[str
         shazam_hit["version_style"] = version_style
         global_matches.append(shazam_hit)
 
-    stt = transcribe_lyrics_from_audio(raw_audio)
+    # No modo nuvem (Render Free 0.1 vCPU), se o reconhecimento acústico já
+    # identificou a faixa, evita rodar Whisper pesado à toa e responde em ~3s.
+    if cloud_fast and shazam_hit:
+        stt = {"text": "", "language": None, "status": "skipped-acoustics-hit"}
+    else:
+        stt = transcribe_lyrics_from_audio(raw_audio)
     heard_lyrics = stt.get("text", "")
 
     if heard_lyrics:

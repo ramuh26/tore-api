@@ -6,4 +6,6 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: TORE_WHISPER_MODEL
-        value: base
+        value: tiny
+      - key: TORE_CLOUD_FAST
+        value: "1"
