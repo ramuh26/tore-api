@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
+import subprocess
+import tempfile
 import wave
 from dataclasses import dataclass, asdict
 from typing import Any, Dict, List, Optional, Tuple
@@ -101,6 +104,46 @@ def load_audio_bytes(data: bytes, target_sr: int = 22050) -> Tuple[np.ndarray, i
                 return arr.astype(np.float32), int(sr)
         except Exception:
             pass
+
+    # Decodificador rápido via ffmpeg (ideal para M4A/AAC/MP3/OGG no Linux/Render)
+    if shutil.which("ffmpeg"):
+        tmp_in = ""
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as tf:
+                tf.write(data)
+                tmp_in = tf.name
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    tmp_in,
+                    "-ac",
+                    "1",
+                    "-ar",
+                    str(target_sr),
+                    "-f",
+                    "wav",
+                    "pipe:1",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                with wave.open(io.BytesIO(proc.stdout), "rb") as wf:
+                    raw_pcm = wf.readframes(wf.getnframes())
+                arr = np.frombuffer(raw_pcm, dtype=np.int16).astype(np.float32) / 32768.0
+                if arr.size > 0:
+                    return arr, int(target_sr)
+        except Exception:
+            pass
+        finally:
+            if tmp_in and os.path.exists(tmp_in):
+                try:
+                    os.remove(tmp_in)
+                except OSError:
+                    pass
 
     # Decodificador universal via PyAV/FFmpeg embutido (MP3, M4A, WEBM, MP4, AAC, OPUS, etc.)
     if HAS_PYAV:

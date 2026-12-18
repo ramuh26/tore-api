@@ -209,18 +209,42 @@ def transcribe_lyrics_from_audio(raw_audio: bytes) -> Dict[str, Any]:
         if not segments_to_try:
             segments_to_try.append(y_full[: 16000 * 25])
 
-    # 1. Whisper local direto em array NumPy float32 (16kHz)
+    # 1. Modo nuvem rápido (Render Free 0.1 vCPU): tenta Google Web Speech primeiro
+    # (~1-2s, zero CPU local) e só cai para Whisper tiny (máx 15s) se não retornar letra.
     cloud_fast = os.environ.get("TORE_CLOUD_FAST", "").strip().lower() in ("1", "true", "yes")
+    if cloud_fast and HAS_SR:
+        y16_fast = _prep_whisper_segment(segments_to_try[0][: 16000 * 15])
+        pcm_fast = (np.clip(y16_fast, -1.0, 1.0) * 32767.0).astype(np.int16)
+        buf_fast = io.BytesIO()
+        with wave.open(buf_fast, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16000)
+            wf.writeframes(pcm_fast.tobytes())
+        wav_fast = buf_fast.getvalue()
+
+        recognizer = sr_lib.Recognizer()
+        for lang in ("pt-BR", "en-US"):
+            try:
+                with sr_lib.AudioFile(io.BytesIO(wav_fast)) as source:
+                    audio_data = recognizer.record(source)
+                text = recognizer.recognize_google(audio_data, language=lang)
+                if text and not _is_hallucination(text):
+                    return {"text": text.strip(), "language": lang, "status": "ok-google"}
+            except Exception:
+                continue
+
+    # 2. Whisper local direto em array NumPy float32 (16kHz)
     model = _get_whisper_model()
     best_text = ""
     best_lang = "auto"
     if model is not None:
         for seg_raw in segments_to_try:
             # No modo nuvem gratuito (0.1 vCPU / 512 MB RAM), usa 1 passagem rápida
-            # com beam_size=1 para responder em segundos sem travar a requisição.
+            # com beam_size=1 e no máximo 15s para responder sem travar a requisição.
             # No desktop, tenta preparo + áudio cru com beam_size=5 para máxima precisão.
             if cloud_fast:
-                variants = [seg_raw.astype(np.float32, copy=True)]
+                variants = [seg_raw[: 16000 * 15].astype(np.float32, copy=True)]
                 beam_size = 1
             else:
                 variants = [
