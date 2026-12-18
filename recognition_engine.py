@@ -233,6 +233,10 @@ def transcribe_lyrics_from_audio(raw_audio: bytes) -> Dict[str, Any]:
                     return {"text": text.strip(), "language": lang, "status": "ok-google"}
             except Exception:
                 continue
+        return {"text": "", "language": None, "status": "no_speech"}
+
+    if cloud_fast:
+        return {"text": "", "language": None, "status": "no_speech"}
 
     # 2. Whisper local direto em array NumPy float32 (16kHz)
     model = _get_whisper_model()
@@ -327,6 +331,10 @@ def transcribe_lyrics_from_audio(raw_audio: bytes) -> Dict[str, Any]:
                     return {"text": text.strip(), "language": lang, "status": "ok-google"}
             except Exception:
                 continue
+        return {"text": "", "language": None, "status": "no_speech"}
+
+    if cloud_fast:
+        return {"text": "", "language": None, "status": "no_speech"}
 
     return {"text": "", "language": None, "status": "no_speech"}
 
